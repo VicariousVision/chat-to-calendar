@@ -106,7 +106,10 @@ class CalendarProviderRepository @Inject constructor(
             Instances.RRULE,
             Instances.ORIGINAL_ID,
         )
-        val selection = "${Instances.VISIBLE} = 1 AND ${Instances.STATUS} != ${Events.STATUS_CANCELED}"
+        // STATUS is NULL until a sync adapter sets it (e.g. events this app just saved), and in SQL
+        // "NULL != 2" is not true, so NULL must be allowed explicitly. Found by the device tests.
+        val selection = "${Instances.VISIBLE} = 1 AND " +
+            "(${Instances.STATUS} IS NULL OR ${Instances.STATUS} != ${Events.STATUS_CANCELED})"
         resolver.query(uri, cols, selection, null, "${Instances.BEGIN} ASC")?.use { c ->
             buildList {
                 while (c.moveToNext()) {

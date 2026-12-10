@@ -49,6 +49,7 @@ Newest first. Back to [[Home]].
 - Signed release APK: **27.1 MB**. That is ARM-only. With all CPU types it would be 60.6 MB, mostly the bundled text recognition model.
 
 ### Problems hit and fixed
+- **Bug from v0.1.0, found by the new device tests.** Events saved by the app didn't appear in Upcoming, the clash check or the duplicate check until a sync set their `STATUS`. The query used `STATUS != CANCELED`, and in SQL that is never true when `STATUS` is NULL. The filter now allows NULL, and a regression test was added (`newEventsShowUpBeforeAnySync`).
 - "every Mon and Wed" only found Monday, because short day names weren't allowed after "and".
 - "Mon 9am standup" wasn't read, because short day names needed a lead-in word. They are now also allowed at the start of a line when a number follows.
 - Overlapping spans from ML Kit and the rules could break title cleanup. The fix blanks them with same-length spaces.

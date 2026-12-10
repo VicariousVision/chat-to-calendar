@@ -126,8 +126,15 @@ class CalendarProviderRepositoryTest {
         assertThat(repo.event(id)!!.draft.reminderMinutes).isNull()
     }
 
+    @Test fun newEventsShowUpBeforeAnySync() = runTest {
+        // Regression: STATUS is NULL on fresh inserts and must not hide the event.
+        repo.insert(draft())
+        assertThat(ownEvents(1).map { it.title }).containsExactly("Standup")
+    }
+
     @Test fun deleteRemovesTheSeries() = runTest {
         val id = repo.insert(draft(recurrence = Recurrence(Frequency.DAILY)))
+        assertThat(ownEvents(3)).hasSize(3)
         repo.delete(id)
         assertThat(ownEvents(3)).isEmpty()
     }

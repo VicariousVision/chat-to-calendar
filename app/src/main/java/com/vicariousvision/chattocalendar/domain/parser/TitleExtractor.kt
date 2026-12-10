@@ -12,17 +12,20 @@ object TitleExtractor {
     const val FALLBACK = "New event"
 
     private val greeting = Regex(
-        """^(?:hi|hey|hello|hiya|howzit|heita|dear|good\s+(?:morning|afternoon|evening))\b[^,!.\n]{0,20}[,!.]+\s*""",
+        """^(?:hi|hey|hello|hiya|howzit|heita|dear|good\s+(?:morning|afternoon|evening)|hallo|haai|goeie\s+(?:môre|middag|aand)|beste|sawubona|sanibonani|molo|dumela)(?![\p{L}])[^,!.\n]{0,20}[,!.]+\s*""",
         RegexOption.IGNORE_CASE,
     )
     private val invitePhrase = Regex(
         """^(?:(?:you(?:'re|’re| are)\s+(?:cordially\s+)?invited\s+to)|(?:please\s+)?join\s+(?:us|me)\s+(?:for|at)|""" +
             """(?:would|do)\s+you\s+(?:like|want)\s+to\s+(?:come|join(?:\s+us)?)\s+(?:to|for)?|""" +
             """(?:are\s+you|r\s+u)\s+(?:free|keen|available)\s+(?:for|to)?|(?:can|will)\s+you\s+make\s+(?:it\s+)?(?:to)?|""" +
-            """want\s+to\s+(?:come|join)\s+(?:to|for)?|reminder\s*[:\-]?|let'?s(?:\s+have)?|we(?:'re|’re| are)\s+having)\s*""",
+            """want\s+to\s+(?:come|join)\s+(?:to|for)?|reminder\s*[:\-]?|let'?s(?:\s+have)?|we(?:'re|’re| are)\s+having|""" +
+            """jy\s+(?:is|word)\s+(?:hartlik\s+)?(?:uitgenooi|genooi)\s+(?:na|vir)|kom\s+saam\s+(?:na|vir)|""" +
+            """herinnering\s*[:\-]?|ons\s+hou)\s*""",
         RegexOption.IGNORE_CASE,
     )
-    private const val CONNECTORS = "on|at|from|this|next|coming|to|till|until|by|@|-|–|—"
+    // English, Afrikaans (op, om, vanaf, hierdie, volgende, tot, elke) and isiZulu (ngo, nge).
+    private const val CONNECTORS = "on|at|from|this|next|coming|every|each|to|till|until|by|op|om|vanaf|hierdie|volgende|aanstaande|tot|elke|ngo|nge|@|-|–|—"
     private val danglingConnector = Regex(
         """(?:^|\s)(?:$CONNECTORS)(?=\s*(?:[,.!?;:]|$|\s(?:$CONNECTORS)(?:\s|$)))""",
         RegexOption.IGNORE_CASE,
@@ -32,11 +35,12 @@ object TitleExtractor {
     private val spaces = Regex("""[ \t]{2,}""")
 
     fun extract(cleanText: String, removeSpans: List<IntRange>): String {
-        val sb = StringBuilder(cleanText)
+        // Blank out spans with same-length spaces, so overlapping spans (ML Kit + rules) stay valid.
+        val chars = cleanText.toCharArray()
         removeSpans
-            .filter { it.first >= 0 && it.last < sb.length }
-            .sortedByDescending { it.first }
-            .forEach { sb.replace(it.first, it.last + 1, " ") }
+            .filter { it.first >= 0 && it.last < chars.size }
+            .forEach { r -> for (i in r) chars[i] = ' ' }
+        val sb = String(chars)
 
         val line = sb.lines()
             .map { it.replace(spaces, " ").trim() }

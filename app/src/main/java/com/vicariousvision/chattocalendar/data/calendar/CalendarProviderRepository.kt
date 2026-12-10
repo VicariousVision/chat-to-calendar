@@ -11,9 +11,12 @@ import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
 import android.provider.CalendarContract.Reminders
+import com.vicariousvision.chattocalendar.domain.IcalDuration
 import com.vicariousvision.chattocalendar.domain.model.CalendarEvent
 import com.vicariousvision.chattocalendar.domain.model.CalendarInfo
 import com.vicariousvision.chattocalendar.domain.model.EventDraft
+import com.vicariousvision.chattocalendar.domain.model.Recurrence
+import com.vicariousvision.chattocalendar.domain.model.StoredEvent
 import com.vicariousvision.chattocalendar.domain.repository.CalendarRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.channels.awaitClose
@@ -21,7 +24,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
+import java.time.Duration
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import javax.inject.Inject
@@ -33,6 +38,7 @@ import javax.inject.Singleton
  * Writes work offline; the Google Calendar sync adapter uploads them later.
  *
  * Every call needs READ_CALENDAR / WRITE_CALENDAR. The UI asks before calling.
+ * Provider rules are listed in docs/Dev reference.md ("Calendar Provider gotchas").
  */
 @Singleton
 class CalendarProviderRepository @Inject constructor(
@@ -40,15 +46,19 @@ class CalendarProviderRepository @Inject constructor(
     private val io: CoroutineDispatcher,
 ) : CalendarRepository {
 
+    private val zone: ZoneId get() = ZoneId.systemDefault()
+
     override fun changes(): Flow<Unit> = callbackFlow {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
                 trySend(Unit)
             }
         }
-        runCatching { resolver.registerContentObserver(CalendarContract.CONTENT_URI, true, observer) }
+        val registered = runCatching {
+            resolver.registerContentObserver(CalendarContract.CONTENT_URI, true, observer)
+        }.isSuccess
         trySend(Unit)
-        awaitClose { resolver.unregisterContentObserver(observer) }
+        awaitClose { if (registered) resolver.unregisterContentObserver(observer) }
     }.conflate()
 
     override suspend fun calendars(): List<CalendarInfo> = withContext(io) {
@@ -93,6 +103,8 @@ class CalendarProviderRepository @Inject constructor(
             Instances.CALENDAR_ID,
             Instances.CALENDAR_DISPLAY_NAME,
             Instances.DISPLAY_COLOR,
+            Instances.RRULE,
+            Instances.ORIGINAL_ID,
         )
         val selection = "${Instances.VISIBLE} = 1 AND ${Instances.STATUS} != ${Events.STATUS_CANCELED}"
         resolver.query(uri, cols, selection, null, "${Instances.BEGIN} ASC")?.use { c ->
@@ -110,6 +122,7 @@ class CalendarProviderRepository @Inject constructor(
                             calendarId = c.getLong(6),
                             calendarName = c.getString(7) ?: "",
                             color = c.getInt(8),
+                            isRecurring = !c.getString(9).isNullOrBlank() || !c.isNull(10),
                         ),
                     )
                 }
@@ -117,55 +130,177 @@ class CalendarProviderRepository @Inject constructor(
         }.orEmpty()
     }
 
+    override suspend fun event(eventId: Long): StoredEvent? = withContext(io) {
+        val cols = arrayOf(
+            Events.TITLE, Events.DTSTART, Events.DTEND, Events.DURATION, Events.ALL_DAY,
+            Events.EVENT_LOCATION, Events.DESCRIPTION, Events.CALENDAR_ID, Events.RRULE, Events.ORIGINAL_ID,
+        )
+        val row = resolver.query(ContentUris.withAppendedId(Events.CONTENT_URI, eventId), cols, null, null, null)
+            ?.use { c -> if (!c.moveToFirst()) null else c.run {
+                val allDay = getInt(4) == 1
+                val startMs = getLong(1)
+                val endMs = if (!isNull(2)) getLong(2)
+                else startMs + 1000 * (IcalDuration.parseSeconds(getString(3)) ?: 3600L)
+                val rrule = getString(8)?.takeIf { it.isNotBlank() }
+                StoredRow(
+                    title = getString(0).orEmpty(),
+                    start = providerTime(startMs, allDay),
+                    end = providerTime(endMs, allDay),
+                    allDay = allDay,
+                    location = getString(5)?.takeIf { it.isNotBlank() },
+                    notes = getString(6)?.takeIf { it.isNotBlank() },
+                    calendarId = getLong(7),
+                    rrule = rrule,
+                    isException = !isNull(9),
+                )
+            } } ?: return@withContext null
+
+        val reminder = resolver.query(
+            Reminders.CONTENT_URI, arrayOf(Reminders.MINUTES),
+            "${Reminders.EVENT_ID} = ?", arrayOf(eventId.toString()), "${Reminders.MINUTES} ASC",
+        )?.use { c -> if (c.moveToFirst()) c.getInt(0) else null }
+
+        val s = row.start.atZone(zone)
+        val e = row.end.atZone(zone)
+        StoredEvent(
+            eventId = eventId,
+            draft = EventDraft(
+                title = row.title,
+                date = s.toLocalDate(),
+                startTime = if (row.allDay) LocalTime.of(9, 0) else s.toLocalTime(),
+                endTime = if (row.allDay) LocalTime.of(10, 0) else e.toLocalTime(),
+                allDay = row.allDay,
+                location = row.location,
+                notes = row.notes,
+                calendarId = row.calendarId,
+                reminderMinutes = reminder,
+                recurrence = row.rrule?.let(Recurrence::fromRRule),
+            ),
+            isRecurring = row.rrule != null || row.isException,
+        )
+    }
+
+    private data class StoredRow(
+        val title: String, val start: Instant, val end: Instant, val allDay: Boolean, val location: String?,
+        val notes: String?, val calendarId: Long, val rrule: String?, val isException: Boolean,
+    )
+
     override suspend fun insert(draft: EventDraft): Long = withContext(io) {
-        val z = ZoneId.systemDefault()
-        val values = ContentValues().apply {
-            put(Events.CALENDAR_ID, draft.calendarId)
-            put(Events.TITLE, draft.title)
-            draft.location?.let { put(Events.EVENT_LOCATION, it) }
-            draft.notes?.let { put(Events.DESCRIPTION, it) }
-            if (draft.allDay) {
-                // The provider requires all-day events at UTC midnight with a UTC time zone.
-                put(Events.ALL_DAY, 1)
-                put(Events.EVENT_TIMEZONE, "UTC")
-                put(Events.DTSTART, draft.date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-                put(Events.DTEND, draft.date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-            } else {
-                val startAt = draft.date.atTime(draft.startTime).atZone(z)
-                var endAt = draft.date.atTime(draft.endTime).atZone(z)
-                if (!endAt.isAfter(startAt)) endAt = endAt.plusDays(1) // e.g. 22:00 to 01:00
-                put(Events.EVENT_TIMEZONE, z.id)
-                put(Events.DTSTART, startAt.toInstant().toEpochMilli())
-                put(Events.DTEND, endAt.toInstant().toEpochMilli())
-            }
-        }
+        val values = eventValues(draft).apply { put(Events.CALENDAR_ID, draft.calendarId) }
         val uri = resolver.insert(Events.CONTENT_URI, values)
             ?: error("The calendar app refused the event. Is the calendar read-only?")
         val id = ContentUris.parseId(uri)
-
-        draft.reminderMinutes?.let { minutes ->
-            resolver.insert(
-                Reminders.CONTENT_URI,
-                ContentValues().apply {
-                    put(Reminders.EVENT_ID, id)
-                    put(Reminders.MINUTES, minutes)
-                    put(Reminders.METHOD, Reminders.METHOD_ALERT)
-                },
-            )
-        }
+        writeReminder(id, draft.reminderMinutes, replace = false)
         id
+    }
+
+    override suspend fun update(eventId: Long, draft: EventDraft) {
+        withContext(io) {
+            val values = eventValues(draft).apply { put(Events.CALENDAR_ID, draft.calendarId) }
+            val n = resolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, eventId), values, null, null)
+            check(n > 0) { "The event could not be changed. It may have been deleted." }
+            writeReminder(eventId, draft.reminderMinutes, replace = true)
+        }
     }
 
     override suspend fun delete(eventId: Long) {
         withContext(io) {
-            resolver.delete(ContentUris.withAppendedId(Events.CONTENT_URI, eventId), null, null)
+            // A changed single occurrence points at its series; "delete all" removes the series.
+            val seriesId = originalId(eventId) ?: eventId
+            resolver.delete(ContentUris.withAppendedId(Events.CONTENT_URI, seriesId), null, null)
         }
+    }
+
+    override suspend fun deleteOccurrence(eventId: Long, occurrenceStart: Instant) {
+        withContext(io) {
+            if (originalId(eventId) != null) {
+                // Already a one-off exception row: cancel it, so the original time does not come back.
+                val v = ContentValues().apply { put(Events.STATUS, Events.STATUS_CANCELED) }
+                resolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, eventId), v, null, null)
+            } else {
+                // Documented way to cancel one occurrence: insert a cancelled exception.
+                val v = ContentValues().apply {
+                    put(Events.ORIGINAL_INSTANCE_TIME, occurrenceStartMillis(eventId, occurrenceStart))
+                    put(Events.STATUS, Events.STATUS_CANCELED)
+                }
+                resolver.insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, eventId), v)
+                    ?: error("Could not remove this occurrence.")
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private fun eventValues(draft: EventDraft): ContentValues = ContentValues().apply {
+        put(Events.TITLE, draft.title)
+        put(Events.EVENT_LOCATION, draft.location)
+        put(Events.DESCRIPTION, draft.notes)
+        val startMs: Long
+        val lengthMs: Long
+        if (draft.allDay) {
+            // The provider requires all-day events at UTC midnight with a UTC time zone.
+            put(Events.ALL_DAY, 1)
+            put(Events.EVENT_TIMEZONE, "UTC")
+            startMs = draft.date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+            lengthMs = Duration.ofDays(1).toMillis()
+        } else {
+            val startAt = draft.date.atTime(draft.startTime).atZone(zone)
+            var endAt = draft.date.atTime(draft.endTime).atZone(zone)
+            if (!endAt.isAfter(startAt)) endAt = endAt.plusDays(1) // e.g. 22:00 to 01:00
+            put(Events.ALL_DAY, 0)
+            put(Events.EVENT_TIMEZONE, zone.id)
+            startMs = startAt.toInstant().toEpochMilli()
+            lengthMs = endAt.toInstant().toEpochMilli() - startMs
+        }
+        put(Events.DTSTART, startMs)
+        val rule = draft.recurrence
+        if (rule == null) {
+            put(Events.DTEND, startMs + lengthMs)
+            putNull(Events.RRULE)
+            putNull(Events.DURATION)
+        } else {
+            // Repeating events must use DURATION instead of DTEND.
+            putNull(Events.DTEND)
+            put(Events.RRULE, rule.toRRule())
+            put(
+                Events.DURATION,
+                if (draft.allDay) IcalDuration.ofDays(1) else IcalDuration.ofSeconds(lengthMs / 1000),
+            )
+        }
+    }
+
+    private fun writeReminder(eventId: Long, minutes: Int?, replace: Boolean) {
+        if (replace) {
+            resolver.delete(Reminders.CONTENT_URI, "${Reminders.EVENT_ID} = ?", arrayOf(eventId.toString()))
+        }
+        if (minutes == null) return
+        resolver.insert(
+            Reminders.CONTENT_URI,
+            ContentValues().apply {
+                put(Reminders.EVENT_ID, eventId)
+                put(Reminders.MINUTES, minutes)
+                put(Reminders.METHOD, Reminders.METHOD_ALERT)
+            },
+        )
+    }
+
+    private fun originalId(eventId: Long): Long? = resolver.query(
+        ContentUris.withAppendedId(Events.CONTENT_URI, eventId), arrayOf(Events.ORIGINAL_ID), null, null, null,
+    )?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+
+    /** All-day instances are shown at local midnight; the provider keys them by UTC midnight. */
+    private fun occurrenceStartMillis(eventId: Long, shown: Instant): Long {
+        val allDay = resolver.query(
+            ContentUris.withAppendedId(Events.CONTENT_URI, eventId), arrayOf(Events.ALL_DAY), null, null, null,
+        )?.use { c -> c.moveToFirst() && c.getInt(0) == 1 } ?: false
+        return if (allDay) shown.atZone(zone).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        else shown.toEpochMilli()
     }
 
     /** All-day events are stored as UTC midnights; shift them to local midnight for display/conflicts. */
     private fun providerTime(millis: Long, allDay: Boolean): Instant {
         val i = Instant.ofEpochMilli(millis)
         if (!allDay) return i
-        return i.atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(ZoneId.systemDefault()).toInstant()
+        return i.atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(zone).toInstant()
     }
 }

@@ -45,6 +45,37 @@ Short records of each big choice. Newest last. Back to [[Home]].
 ## ADR-009 Hilt for dependency injection
 - **Decision:** Hilt with KSP. Standard for Android, gives `@HiltViewModel` and compile-time checks.
 
+## ADR-011 No silent junk: "not an event" and duplicates
+- **Decision:**
+  - A message with no date or time leaves the date empty, which disables Save, and shows a Discard / Add it anyway card.
+  - An event with the same start and a similar title is shown as "Already in your calendar", not as a clash.
+- **Why:** these are the two easiest ways to fill a calendar with rubbish.
+
+## ADR-012 Several events per message
+- **Decision:** `MultiEventSplitter` cuts at new lines, `;`, `•` and `,`, then joins pieces back while they describe the same event. Each event gets a tick box, and Save writes the ticked ones.
+- **Why rules and not ML:** the splitting reuses the date parser's own view of each piece. It's predictable and unit-tested.
+
+## ADR-013 Repeats via RRULE subset
+- **Decision:** the app understands FREQ, INTERVAL and BYDAY. Any other rule from another app is kept as-is (`Recurrence.raw`), so editing never damages it.
+- **Repeating events** are written with `DURATION`, not `DTEND` (a provider rule).
+- **Deleting one occurrence** inserts a cancelled exception row (`CONTENT_EXCEPTION_URI`).
+- **Editing a series** changes every occurrence. "This and following" isn't offered.
+
+## ADR-014 Screenshots with the bundled ML Kit text model
+- **Decision:** use `com.google.mlkit:text-recognition` (bundled), not the Play Services version.
+- **Why:** it works offline on any phone, which matches ADR-003.
+- **Cost:** about 10 MB per CPU type. Published APKs are therefore ARM-only (`-PphoneAbisOnly=true`), 27 MB instead of 60 MB.
+
+## ADR-015 Home-screen widget with Jetpack Glance
+- **Decision:** a Glance widget showing the next 3 days and a + button that opens Paste.
+- **Refresh:** every 30 minutes (the Android minimum), and right after the app saves, edits or deletes, through `WidgetRefresher`.
+- **Why Glance:** it's Compose-style code with Material You colours, and Google recommends it for new widgets.
+
+## ADR-016 Version holds
+- **Kotlin 2.4.21**, not 2.5: Hilt 2.61 can't read Kotlin 2.5 metadata. Upgrade both together.
+- **targetSdk 36**, not 37: Android 17 behaviour changes haven't been tested on a device. CI runs API 34.
+- **material-icons-extended 1.7.8:** the library is frozen upstream.
+
 ## ADR-010 Signed releases on GitHub Releases
 - **Context:** Users need a download they can install, and later updates must install over it.
 - **Decision:** One release key (`~/.android-signing/`, password in the Keychain). CI reads it from GitHub Secrets. Pushing a `v*.*.*` tag builds a signed, minified APK and publishes it with a SHA-256 file. Signing settings come only from environment variables, so no secret is ever in the repo.

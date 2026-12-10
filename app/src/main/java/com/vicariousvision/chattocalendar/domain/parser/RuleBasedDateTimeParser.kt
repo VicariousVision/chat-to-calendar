@@ -1,10 +1,13 @@
 package com.vicariousvision.chattocalendar.domain.parser
 
-import java.time.DayOfWeek
+import com.vicariousvision.chattocalendar.domain.parser.Vocabulary.Relative
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
+
+/** How the date was found. Used by [MultiEventSplitter] to decide where one event ends. */
+enum class DateKind { EXPLICIT, RELATIVE, WEEKDAY }
 
 /** Result of the no-model parser. [spans] are the character ranges it consumed (for title cleanup). */
 data class DateTimeMatch(
@@ -12,6 +15,10 @@ data class DateTimeMatch(
     val start: LocalTime?,
     val end: LocalTime?,
     val spans: List<IntRange>,
+    /** Null when the text had no date words (a date may still be filled in from a time alone). */
+    val dateKind: DateKind? = null,
+    /** True when the text had a clock time or a part of the day. */
+    val hasTime: Boolean = start != null,
 ) {
     val isEmpty get() = date == null && start == null
 }
@@ -20,8 +27,9 @@ data class DateTimeMatch(
  * Finds a date and time in chat text with plain regular expressions. No model, no network,
  * runs on any phone. This is the fallback when ML Kit is missing or has no model yet.
  *
+ * Understands English, Afrikaans and isiZulu day/month words (see [Vocabulary]).
  * Day-first numeric dates (12/03 = 12 March) because the user is in South Africa.
- * See docs/Reference/Parsing rules.md for the full list of supported phrases.
+ * See docs/Parsing rules.md for the full list of supported phrases.
  */
 class RuleBasedDateTimeParser(private val dayFirst: Boolean = true) {
 
@@ -34,6 +42,12 @@ class RuleBasedDateTimeParser(private val dayFirst: Boolean = true) {
         val relative = findRelativeDate(text, today, spans)
         val weekday = findWeekday(text, today, spans)
         var date = explicit ?: relative?.first ?: weekday
+        val kind = when {
+            explicit != null -> DateKind.EXPLICIT
+            relative != null -> DateKind.RELATIVE
+            weekday != null -> DateKind.WEEKDAY
+            else -> null
+        }
 
         // ---- Time
         var (start, end) = findTime(text, spans)
@@ -45,7 +59,7 @@ class RuleBasedDateTimeParser(private val dayFirst: Boolean = true) {
         if (date == null && start != null) {
             date = if (start.isAfter(now.toLocalTime())) today else today.plusDays(1)
         }
-        return DateTimeMatch(date, start, end, spans.sortedBy { it.first })
+        return DateTimeMatch(date, start, end, spans.sortedBy { it.first }, kind, start != null)
     }
 
     // ------------------------------------------------------------------ dates
@@ -59,21 +73,23 @@ class RuleBasedDateTimeParser(private val dayFirst: Boolean = true) {
         }
         numericDate.findAll(text).forEach { m ->
             if (spans.any { it.overlaps(m.range) }) return@forEach
-            val a = m.groupValues[1].toInt()
-            val b = m.groupValues[2].toInt()
+            val g = m.groupValues
+            val (aS, bS, yS) = if (g[2].isNotEmpty()) Triple(g[1], g[2], g[3]) else Triple(g[1], g[4], g[5])
+            val a = aS.toInt()
+            val b = bS.toInt()
             val (d, mo) = if (dayFirst) a to b else b to a
-            val y = m.groupValues[3].takeIf { it.isNotEmpty() }?.let(::fullYear)
+            val y = yS.takeIf { it.isNotEmpty() }?.let(::fullYear)
             resolve(y, mo, d, today)?.let { found += m.range.first to it; spans += m.range }
         }
         dayMonth.findAll(text).forEach { m ->
             val d = m.groupValues[1].toInt()
-            val mo = month(m.groupValues[2]) ?: return@forEach
+            val mo = Vocabulary.month(m.groupValues[2]) ?: return@forEach
             val y = m.groupValues[3].takeIf { it.isNotEmpty() }?.toInt()
             resolve(y, mo, d, today)?.let { found += m.range.first to it; spans += m.range }
         }
         monthDay.findAll(text).forEach { m ->
             if (spans.any { it.overlaps(m.range) }) return@forEach
-            val mo = month(m.groupValues[1]) ?: return@forEach
+            val mo = Vocabulary.month(m.groupValues[1]) ?: return@forEach
             val d = m.groupValues[2].toInt()
             val y = m.groupValues[3].takeIf { it.isNotEmpty() }?.toInt()
             resolve(y, mo, d, today)?.let { found += m.range.first to it; spans += m.range }
@@ -81,7 +97,7 @@ class RuleBasedDateTimeParser(private val dayFirst: Boolean = true) {
         return found.minByOrNull { it.first }?.second
     }
 
-    /** Returns the date and, for "tonight", a default time. */
+    /** Returns the date and, for "tonight" / "môreoggend", a default time. */
     private fun findRelativeDate(
         text: String,
         today: LocalDate,
@@ -89,21 +105,22 @@ class RuleBasedDateTimeParser(private val dayFirst: Boolean = true) {
     ): Pair<LocalDate, LocalTime?>? {
         val m = relativeDate.find(text) ?: return null
         spans += m.range
-        val word = m.groupValues[1].lowercase().replace(Regex("\\s+"), " ")
-        return when (word) {
-            "today" -> today to null
-            "tonight" -> today to LocalTime.of(19, 0)
-            "day after tomorrow" -> today.plusDays(2) to null
-            else -> today.plusDays(1) to null // tomorrow, tmrw, tmr, 2moro
+        return when (Vocabulary.relative(m.groupValues[1])) {
+            Relative.TODAY -> today to null
+            Relative.TONIGHT -> today to LocalTime.of(19, 0)
+            Relative.DAY_AFTER -> today.plusDays(2) to null
+            Relative.TOMORROW -> today.plusDays(1) to null
+            Relative.TOMORROW_MORNING -> today.plusDays(1) to LocalTime.of(9, 0)
+            Relative.TOMORROW_EVENING -> today.plusDays(1) to LocalTime.of(19, 0)
         }
     }
 
     private fun findWeekday(text: String, today: LocalDate, spans: MutableList<IntRange>): LocalDate? {
-        val m = weekdayFull.find(text) ?: weekdayShort.find(text) ?: return null
+        val m = weekdayFull.find(text) ?: weekdayShort.find(text) ?: weekdayShortListed.find(text) ?: return null
         spans += m.range
         val modifier = m.groupValues[1].lowercase()
-        val day = weekdayOf(m.groupValues[2]) ?: return null
-        return if (modifier == "next") {
+        val day = Vocabulary.weekday(m.groupValues[2]) ?: return null
+        return if (modifier in Vocabulary.NEXT_WORDS) {
             today.with(TemporalAdjusters.next(day))
         } else {
             today.with(TemporalAdjusters.nextOrSame(day))
@@ -161,13 +178,8 @@ class RuleBasedDateTimeParser(private val dayFirst: Boolean = true) {
     private fun findPartOfDay(text: String, spans: MutableList<IntRange>): LocalTime? {
         val m = partOfDay.find(text) ?: return null
         spans += m.range
-        return when (m.groupValues[1].lowercase()) {
-            "noon", "midday", "lunchtime", "lunch time" -> LocalTime.NOON
-            "midnight" -> LocalTime.MIDNIGHT
-            "morning" -> LocalTime.of(9, 0)
-            "afternoon" -> LocalTime.of(14, 0)
-            else -> LocalTime.of(18, 0) // evening
-        }
+        val (h, min) = Vocabulary.partOfDayHour(m.groupValues[1])
+        return LocalTime.of(h, min)
     }
 
     /** "3-5pm" gives the start the end's am/pm, unless that would put the start after the end. */
@@ -217,63 +229,56 @@ class RuleBasedDateTimeParser(private val dayFirst: Boolean = true) {
     private fun safeDate(y: Int, m: Int, d: Int) = runCatching { LocalDate.of(y, m, d) }.getOrNull()
     private fun safeTime(h: Int, m: Int) = runCatching { LocalTime.of(h, m) }.getOrNull()
     private fun String.toIntOrZero() = toIntOrNull() ?: 0
-    private fun String.marker(): String? = lowercase().filter { it == 'a' || it == 'p' }.takeIf { it.isNotEmpty() }
-        ?.let { if (it.startsWith("a")) "am" else "pm" }
+
+    /** a/v → am, p/n → pm (Afrikaans voormiddag / namiddag). */
+    private fun String.marker(): String? = lowercase().firstOrNull { it in "apvn" }
+        ?.let { if (it == 'a' || it == 'v') "am" else "pm" }
+
     private fun IntRange.overlaps(o: IntRange) = first <= o.last && o.first <= last
 
-    private fun month(s: String): Int? = MONTHS.entries.firstOrNull { s.lowercase().startsWith(it.key) }?.value
-
-    private fun weekdayOf(s: String): DayOfWeek? {
-        val k = s.lowercase().take(3)
-        return DayOfWeek.entries.firstOrNull { it.name.lowercase().startsWith(k) }
-    }
-
     companion object {
-        private val MONTHS = linkedMapOf(
-            "jan" to 1, "feb" to 2, "mar" to 3, "apr" to 4, "may" to 5, "jun" to 6,
-            "jul" to 7, "aug" to 8, "sep" to 9, "oct" to 10, "nov" to 11, "dec" to 12,
-        )
-        private const val MONTH_RX =
-            "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
         private val IC = setOf(RegexOption.IGNORE_CASE)
+        private const val END = "(?![\\p{L}])" // word end that also works after letters like ô
 
-        private const val TIME_RX = """(\d{1,2})(?:[:h.](\d{2}))?\s*([ap]\.?\s?m\.?)?"""
+        private const val TIME_RX = """(\d{1,2})(?:[:h.](\d{2}))?\s*${Vocabulary.MARKER_RX}?"""
 
         private val isoDate = Regex("""\b(\d{4})-(\d{1,2})-(\d{1,2})\b""")
+
         // dd/mm, dd/mm/yy, dd/mm/yyyy, dd-mm-yyyy, dd.mm.yyyy. Without a year only "/" counts,
         // so "3-5pm" and "15.30" are not read as dates.
         private val numericDate = Regex(
             """(?<![\d:/.\-])(\d{1,2})(?:/(\d{1,2})(?:/(\d{2}|\d{4}))?|[.\-](\d{1,2})[.\-](\d{2}|\d{4}))(?![\d:/])""",
-        ).let { NumericDateRegex(it) }
-        private val dayMonth = Regex("""\b(\d{1,2})(?:st|nd|rd|th)?(?:\s+of)?\s+$MONTH_RX\b\.?(?:,?\s+(\d{4}))?""", IC)
-        private val monthDay = Regex("""\b$MONTH_RX\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?""", IC)
-        private val relativeDate = Regex("""\b(day\s+after\s+tomorrow|tomorrow|tmrw|tmr|2moro|today|tonight)\b""", IC)
-        private val weekdayFull = Regex(
-            """\b(?:(this|next|coming|on)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""",
+        )
+        private val dayMonth = Regex(
+            """\b(\d{1,2})(?:st|nd|rd|th|ste|de)?(?:\s+(?:of|van))?\s+${Vocabulary.MONTH_RX}\.?$END(?:,?\s+(\d{4}))?""",
             IC,
         )
-        // Short names ("sat", "sun", "wed") are also words, so they need a lead-in.
-        private val weekdayShort = Regex("""\b(this|next|coming|on)\s+(mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\b\.?""", IC)
+        private val monthDay = Regex(
+            """\b${Vocabulary.MONTH_RX}\.?\s+(\d{1,2})(?:st|nd|rd|th|ste|de)?\b(?:,?\s+(\d{4}))?""",
+            IC,
+        )
+        private val relativeDate = Regex(Vocabulary.RELATIVE_RX, IC)
+        private val weekdayFull = Regex("""\b(?:${Vocabulary.WEEKDAY_LEAD_RX}\s+)?${Vocabulary.WEEKDAY_RX}$END""", IC)
+        private val weekdayShort = Regex("""\b${Vocabulary.WEEKDAY_LEAD_RX}\s+${Vocabulary.SHORT_WEEKDAY_RX}\b\.?""", IC)
+        // A list line like "Mon 9am standup": a short name at the start of a line or after a comma, then a number.
+        private val weekdayShortListed = Regex(
+            """(?:^|(?<=[,;•(]))\s*()${Vocabulary.SHORT_WEEKDAY_RX}\.?(?=\s*\d)""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
+        )
 
-        private val timeRange = Regex("""(?<![\d/])$TIME_RX\s*(?:-|–|—|to|till|until)\s*$TIME_RX(?![\d/])""", IC)
-        private val twelveHour = Regex("""(?<![\d/:])(\d{1,2})(?:[:h.](\d{2}))?\s*([ap]\.?\s?m)\b\.?""", IC)
+        private val timeRange = Regex(
+            """(?<![\d/])$TIME_RX\s*(?:-|–|—|to|till|until|tot)\s*$TIME_RX(?![\d/])""",
+            IC,
+        )
+        private val twelveHour = Regex(
+            """(?<![\d/:])(\d{1,2})(?:[:h.](\d{2}))?\s*${Vocabulary.MARKER_RX}(?![\p{L}])""",
+            IC,
+        )
         private val twentyFourHour = Regex("""(?<![\d/:])([01]?\d|2[0-3])[:h]([0-5]\d)(?![\d/])""", IC)
-        private val atBareHour = Regex("""\b(?:at|@|from)\s+(\d{1,2})\b(?![:/.\d]|\s*(?:people|guests|of|th|st|nd|rd))""", IC)
-        // "Good morning" is a greeting, not a time.
-        private val partOfDay = Regex("""(?<!good\s)\b(noon|midday|lunch\s?time|midnight|morning|afternoon|evening)\b""", IC)
-    }
-}
-
-/**
- * Wraps the numeric date regex so callers read groups as (first, second, year) regardless of
- * which alternative matched ("/" form or "-"/"." form with a year).
- */
-private class NumericDateRegex(private val rx: Regex) {
-    data class M(val range: IntRange, val groupValues: List<String>)
-
-    fun findAll(text: String): Sequence<M> = rx.findAll(text).map { m ->
-        val g = m.groupValues
-        if (g[2].isNotEmpty()) M(m.range, listOf(m.value, g[1], g[2], g[3]))
-        else M(m.range, listOf(m.value, g[1], g[4], g[5]))
+        private val atBareHour = Regex(
+            """\b${Vocabulary.BARE_HOUR_LEAD_RX}\s*(\d{1,2})\b(?![:/.\d]|\s*(?:people|guests|of|th|st|nd|rd|mense))""",
+            IC,
+        )
+        private val partOfDay = Regex(Vocabulary.PART_OF_DAY_RX, IC)
     }
 }

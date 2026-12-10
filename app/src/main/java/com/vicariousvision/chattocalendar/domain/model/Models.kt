@@ -25,6 +25,8 @@ data class CalendarEvent(
     val calendarId: Long,
     val calendarName: String,
     val color: Int,
+    /** True for any occurrence of a repeating series, including a one-off changed occurrence. */
+    val isRecurring: Boolean = false,
 )
 
 /** What the parser could read out of a message. Any field may be missing; Review fills the gaps. */
@@ -35,7 +37,13 @@ data class ParsedMessage(
     val endTime: LocalTime?,
     val location: String?,
     val source: ParseSource,
-)
+    val recurrence: Recurrence? = null,
+    /** The part of the message this event came from (the whole message unless it held several events). */
+    val sourceText: String = "",
+) {
+    /** No date and no time: probably not an invitation at all. */
+    val looksLikeEvent get() = date != null || startTime != null
+}
 
 enum class ParseSource { ML_KIT, RULES, NONE }
 
@@ -51,7 +59,21 @@ data class EventDraft(
     val calendarId: Long,
     /** Minutes before start for the alert, or null for no reminder. */
     val reminderMinutes: Int?,
+    val recurrence: Recurrence? = null,
 )
+
+/** An event read back from the calendar for editing. For a series, [draft] holds the first occurrence. */
+data class StoredEvent(
+    val eventId: Long,
+    val draft: EventDraft,
+    val isRecurring: Boolean,
+)
+
+/** What arrived from a share or the photo picker. URIs stay strings so this layer has no Android types. */
+sealed interface SharedContent {
+    data class Text(val text: String) : SharedContent
+    data class Image(val uri: String) : SharedContent
+}
 
 /** User defaults, stored on the device. */
 data class AppSettings(

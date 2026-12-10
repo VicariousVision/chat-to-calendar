@@ -1,5 +1,6 @@
 package com.vicariousvision.chattocalendar.data.share
 
+import com.vicariousvision.chattocalendar.domain.model.SharedContent
 import com.vicariousvision.chattocalendar.domain.repository.PendingShareRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -10,12 +11,13 @@ import javax.inject.Singleton
 
 @Singleton
 class InMemoryPendingShareRepository @Inject constructor() : PendingShareRepository {
-    private val state = MutableStateFlow<String?>(null)
-    override val pending: StateFlow<String?> = state.asStateFlow()
+    private val state = MutableStateFlow<SharedContent?>(null)
+    override val pending: StateFlow<SharedContent?> = state.asStateFlow()
 
-    override fun offer(text: String) {
-        if (text.isNotBlank()) state.value = text
+    override fun offer(content: SharedContent) {
+        if (content is SharedContent.Text && content.text.isBlank()) return
+        state.value = content
     }
 
-    override fun consume(): String? = state.getAndUpdate { null }
+    override fun consume(): SharedContent? = state.getAndUpdate { null }
 }

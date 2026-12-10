@@ -14,6 +14,7 @@ Android app: share or paste a WhatsApp message, review the event it finds, save 
 - [[Parsing rules]] — every phrase the no-model parser understands.
 - [[Dev reference]] — commands, versions, conventions. Read before changing code.
 - [[Testing on a device]] — emulator and phone steps.
+- [[Releasing]] — tag, signed APK, Releases page, signing key.
 - [[Roadmap]] — ideas not built yet.
 
 ## Status

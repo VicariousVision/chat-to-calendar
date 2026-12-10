@@ -1,0 +1,93 @@
+name: Release
+
+# Push a tag like v0.2.0 to build a signed APK and publish it on the Releases page.
+#   git tag -a v0.2.0 -m "v0.2.0" && git push origin v0.2.0
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write # needed to create the release
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history for release notes
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Version from tag
+        run: |
+          echo "VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          # Monotonic Android versionCode: commits on this tag's history, plus an offset.
+          echo "VERSION_CODE=$((1000 + $(git rev-list --count HEAD)))" >> "$GITHUB_ENV"
+
+      - name: Restore signing key
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$SIGNING_KEYSTORE_BASE64" || { echo "::error::SIGNING_KEYSTORE_BASE64 secret is missing"; exit 1; }
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Test and build signed APK
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: ./gradlew testDebugUnitTest assembleRelease
+
+      - name: Verify signature and rename
+        run: |
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
+          OUT="chat-to-calendar-${VERSION_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$OUT"
+          sha256sum "$OUT" > "$OUT.sha256"
+          echo "APK=$OUT" >> "$GITHUB_ENV"
+
+      - name: Write release notes
+        run: |
+          PREV="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+          RANGE="${PREV:+$PREV..}${GITHUB_REF_NAME}"
+          {
+            echo "## Install"
+            echo "1. On your Android phone, download **${APK}** below."
+            echo "2. Open it. If asked, allow *Install unknown apps* for your browser or file app."
+            echo "3. Open **Chat to Calendar** and allow calendar access."
+            echo "4. In WhatsApp: long-press a message → **Share** → **Add to calendar**."
+            echo
+            echo "Needs Android 8.0 or newer. Updates install over the old version."
+            echo
+            echo "## Changes"
+            git log --pretty='- %s' "$RANGE"
+            echo
+            echo "## Verify"
+            echo "SHA-256 of the APK is in \`${APK}.sha256\`."
+            echo "Signing certificate SHA-256: \`37:09:58:E4:1A:E1:A2:CF:B9:A7:4B:54:85:2E:D3:9D:FF:A1:52:9D:DA:B5:12:1E:67:81:F3:EC:BE:F0:5C:19\`"
+          } > notes.md
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRE=""
+          # Tags like v0.2.0-beta1 are marked as pre-releases.
+          case "$VERSION_NAME" in *-*) PRE="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" "$APK" "$APK.sha256" \
+            --title "Chat to Calendar $VERSION_NAME" --notes-file notes.md $PRE
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"

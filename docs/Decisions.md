@@ -44,3 +44,10 @@ Short records of each big choice. Newest last. Back to [[Home]].
 
 ## ADR-009 Hilt for dependency injection
 - **Decision:** Hilt with KSP. Standard for Android, gives `@HiltViewModel` and compile-time checks.
+
+## ADR-010 Signed releases on GitHub Releases
+- **Context:** Users need a download they can install, and later updates must install over it.
+- **Decision:** One release key (`~/.android-signing/`, password in the Keychain). CI reads it from GitHub Secrets. Pushing a `v*.*.*` tag builds a signed, minified APK and publishes it with a SHA-256 file. Signing settings come only from environment variables, so no secret is ever in the repo.
+- **Why not the debug APK:** each machine has its own debug key, so a build from CI could not update one built on the Mac.
+- **Why not the Play Store yet:** it needs a paid developer account and an AAB upload. That can be added later with the same key.
+- **Consequences:** losing the key breaks updates, so it must be backed up. See [[Releasing]].

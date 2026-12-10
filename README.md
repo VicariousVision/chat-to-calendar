@@ -10,6 +10,12 @@ Android app. Share a WhatsApp message (or paste one), check the event it found, 
 - **Any phone.** Uses Google ML Kit when it is there and built-in text rules when it is not. No LLM.
 - **Material 3.** Dynamic color and dark mode. Android 8.0 or newer.
 
+## Install
+
+Download the latest `chat-to-calendar-x.y.z.apk` from [Releases](https://github.com/VicariousVision/chat-to-calendar/releases/latest). Open it on your phone and allow *Install unknown apps*.
+
+To release a new version, push a tag: `git tag -a v0.2.0 -m v0.2.0`, then `git push origin v0.2.0`. See `docs/Releasing.md`.
+
 ## Build
 
 ```bash

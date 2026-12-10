@@ -15,6 +15,8 @@ Read this before changing code. Kept up to date by the agent. Back to [[Home]].
 | Lint | `./gradlew lintDebug` → `app/build/reports/lint-results-debug.html` |
 | Install on device | `./gradlew installDebug` |
 | Everything CI runs | `./gradlew testDebugUnitTest lintDebug assembleDebug` |
+| Signed release APK (local) | `bash scripts/release-local.sh` |
+| Publish a release | `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z` (see [[Releasing]]) |
 
 Always `source scripts/env.sh` first. It sets `JAVA_HOME`, `ANDROID_HOME`, `GRADLE_USER_HOME` inside `.toolchain/`.
 

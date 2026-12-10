@@ -61,6 +61,7 @@ Lint exceptions live in `app/lint.xml`, each with a reason.
   - **An exception row** (`ORIGINAL_ID` set): set its `STATUS` to cancelled.
   - For all-day events the instance time is UTC midnight.
 - **Delete all** for an exception row deletes `ORIGINAL_ID`, which is the series.
+- The Instances window is **inclusive** at both ends. `eventsBetween` trims the result to half-open `[start, end)`.
 - Instances: `RRULE` or `ORIGINAL_ID` not null means it's part of a series (`CalendarEvent.isRecurring`).
 - Device tests make a throw-away local calendar through the sync-adapter URI (`CALLER_IS_SYNCADAPTER`, `ACCOUNT_TYPE_LOCAL`).
 

@@ -132,6 +132,10 @@ class CalendarProviderRepository @Inject constructor(
                 }
             }
         }.orEmpty()
+            // The provider's window is inclusive at both ends, so an event starting exactly at
+            // `end` comes back too. Keep the app's half-open [start, end) rule. Zero-length
+            // events at `start` are kept.
+            .filter { it.start.isBefore(end) && (it.end.isAfter(start) || it.start == start) }
     }
 
     override suspend fun event(eventId: Long): StoredEvent? = withContext(io) {

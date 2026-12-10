@@ -46,7 +46,7 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-        run: ./gradlew testDebugUnitTest assembleRelease
+        run: ./gradlew testDebugUnitTest assembleRelease -PphoneAbisOnly=true
 
       - name: Verify signature and rename
         run: |

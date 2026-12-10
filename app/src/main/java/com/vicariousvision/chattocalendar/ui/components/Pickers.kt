@@ -1,20 +1,31 @@
 package com.vicariousvision.chattocalendar.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemColors
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,20 +34,19 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.vicariousvision.chattocalendar.domain.model.CalendarInfo
+import com.vicariousvision.chattocalendar.domain.model.Recurrence
 import com.vicariousvision.chattocalendar.domain.model.ReminderOption
 import java.time.Instant
 import java.time.LocalDate
@@ -45,7 +55,31 @@ import java.time.ZoneOffset
 
 private const val CUSTOM = Int.MIN_VALUE
 
-/** Reminder dropdown: presets plus "Custom…" for any number of minutes. */
+/**
+ * The classic Material 3 list item. Material 3 1.5 moved the headline to a trailing lambda;
+ * this wrapper keeps one place to switch when the old overload is removed.
+ */
+@Suppress("DEPRECATION")
+@Composable
+fun AppListItem(
+    headline: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    overline: (@Composable () -> Unit)? = null,
+    supporting: (@Composable () -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    colors: ListItemColors = ListItemDefaults.colors(),
+) = androidx.compose.material3.ListItem(
+    headlineContent = headline,
+    modifier = modifier,
+    overlineContent = overline,
+    supportingContent = supporting,
+    leadingContent = leading,
+    trailingContent = trailing,
+    colors = colors,
+)
+
+/** Reminder dropdown: presets plus "Custom…" for any number of minutes, hours or days. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReminderPicker(minutes: Int?, onChange: (Int?) -> Unit, modifier: Modifier = Modifier) {
@@ -59,8 +93,9 @@ fun ReminderPicker(minutes: Int?, onChange: (Int?) -> Unit, modifier: Modifier =
             onValueChange = {},
             readOnly = true,
             label = { Text("Reminder") },
+            leadingIcon = { Icon(Icons.Outlined.Notifications, null) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
-            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { m ->
@@ -86,32 +121,65 @@ fun ReminderPicker(minutes: Int?, onChange: (Int?) -> Unit, modifier: Modifier =
 @Composable
 private fun CustomReminderDialog(initial: Int, onDismiss: () -> Unit, onConfirm: (Int) -> Unit) {
     var amount by remember { mutableStateOf(initial.toString()) }
-    var unit by remember { mutableStateOf(1) } // minutes multiplier
-    val units = listOf("minutes" to 1, "hours" to 60, "days" to 1_440)
+    var unit by remember { mutableIntStateOf(1) }
+    val units = listOf("min" to 1, "hours" to 60, "days" to 1_440)
     val value = amount.toIntOrNull()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Custom reminder") },
-        text = { androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = amount,
                     onValueChange = { amount = it.filter(Char::isDigit).take(4) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
-                    modifier = Modifier.width(96.dp),
+                    modifier = Modifier.width(120.dp),
                 )
-                units.forEach { (name, mult) ->
-                    TextButton(onClick = { unit = mult }, enabled = unit != mult) { Text(name) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    units.forEach { (name, mult) ->
+                        FilterChip(selected = unit == mult, onClick = { unit = mult }, label = { Text(name) })
+                    }
                 }
+                Text("before the event")
             }
-            Text("before the event")
-        } },
+        },
         confirmButton = {
             TextButton(enabled = value != null, onClick = { onConfirm((value ?: 0) * unit) }) { Text("Set") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** Repeat dropdown: Does not repeat, daily, weekly on the event's day, weekdays, fortnightly, monthly, yearly. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RepeatPicker(value: Recurrence?, date: LocalDate, onChange: (Recurrence?) -> Unit, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val presets = Recurrence.presets(date)
+    val options = if (value != null && value !in presets) presets + value else presets
+    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }, modifier = modifier) {
+        OutlinedTextField(
+            value = value?.label() ?: "Does not repeat",
+            onValueChange = {},
+            readOnly = true,
+            label = { Text("Repeat") },
+            leadingIcon = { Icon(Icons.Outlined.Repeat, null) },
+            supportingText = if (value?.isCustom == true) {
+                { Text("Set in another app. Kept as it is.") }
+            } else null,
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
+            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+        )
+        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { r ->
+                DropdownMenuItem(
+                    text = { Text(r?.label() ?: "Does not repeat") },
+                    onClick = { open = false; onChange(r) },
+                )
+            }
+        }
+    }
 }
 
 /** Calendar dropdown with each calendar's colour dot. */
@@ -134,7 +202,7 @@ fun CalendarPicker(
             supportingText = selected?.accountName?.takeIf { it.isNotBlank() }?.let { { Text(it) } },
             leadingIcon = selected?.let { { ColorDot(Color(it.color)) } },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
-            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             calendars.forEach { c ->
@@ -150,14 +218,14 @@ fun CalendarPicker(
 
 @Composable
 fun ColorDot(color: Color, modifier: Modifier = Modifier) {
-    Box(modifier.size(12.dp).clip(CircleShape).background(color))
+    Box(modifier.size(12.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {}
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DatePickerSheet(date: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+fun DatePickerSheet(date: LocalDate?, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
     val state = rememberDatePickerState(
-        initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        initialSelectedDateMillis = (date ?: LocalDate.now()).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
     )
     DatePickerDialog(
         onDismissRequest = onDismiss,

@@ -18,6 +18,7 @@ The **Release** workflow (`.github/workflows/release.yml`) then does the rest:
 4. Publishes `chat-to-calendar-0.2.0.apk` and its `.sha256` file on the [Releases page](https://github.com/VicariousVision/chat-to-calendar/releases).
 
 - Tags like `v0.2.0-beta1` are marked as pre-releases.
+- Published APKs are ARM-only (`-PphoneAbisOnly=true`), which covers every phone. They are about 27 MB instead of 60 MB, because the bundled text recognition model is large. Emulators and Chromebooks need a full build: `./gradlew assembleRelease` without the flag.
 - `versionName` comes from the tag (`0.2.0`).
 - `versionCode` is 1000 plus the number of commits, so it always goes up.
 

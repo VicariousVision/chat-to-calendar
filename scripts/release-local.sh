@@ -14,7 +14,7 @@ export SIGNING_STORE_PASSWORD
 export SIGNING_KEY_PASSWORD="$SIGNING_STORE_PASSWORD"
 
 cd "$ROOT"
-./gradlew assembleRelease "$@"
+./gradlew assembleRelease -PphoneAbisOnly=true "$@"
 APK="app/build/outputs/apk/release/app-release.apk"
 "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | grep -E "SHA-256|Signer #1 certificate DN"
 echo "Signed APK: $ROOT/$APK"

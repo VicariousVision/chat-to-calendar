@@ -6,6 +6,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import com.vicariousvision.chattocalendar.data.calendar.CalendarProviderRepository
+import com.vicariousvision.chattocalendar.data.ocr.MlKitImageTextReader
 import com.vicariousvision.chattocalendar.data.parser.MlKitEntitySource
 import com.vicariousvision.chattocalendar.data.settings.DataStoreSettingsRepository
 import com.vicariousvision.chattocalendar.data.share.InMemoryPendingShareRepository
@@ -13,8 +14,11 @@ import com.vicariousvision.chattocalendar.domain.parser.LayeredMessageParser
 import com.vicariousvision.chattocalendar.domain.parser.MessageParser
 import com.vicariousvision.chattocalendar.domain.parser.RuleBasedDateTimeParser
 import com.vicariousvision.chattocalendar.domain.repository.CalendarRepository
+import com.vicariousvision.chattocalendar.domain.repository.ImageTextReader
 import com.vicariousvision.chattocalendar.domain.repository.PendingShareRepository
 import com.vicariousvision.chattocalendar.domain.repository.SettingsRepository
+import com.vicariousvision.chattocalendar.domain.repository.WidgetRefresher
+import com.vicariousvision.chattocalendar.ui.widget.GlanceWidgetRefresher
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -62,4 +66,10 @@ abstract class BindingsModule {
 
     @Binds
     abstract fun pendingShareRepository(impl: InMemoryPendingShareRepository): PendingShareRepository
+
+    @Binds
+    abstract fun imageTextReader(impl: MlKitImageTextReader): ImageTextReader
+
+    @Binds
+    abstract fun widgetRefresher(impl: GlanceWidgetRefresher): WidgetRefresher
 }

@@ -16,6 +16,7 @@ object LocationExtractor {
     private val notPlaces = setOf(
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
         "noon", "midday", "midnight", "lunch", "lunchtime", "night", "tonight", "home",
+        "maandag", "dinsdag", "woensdag", "donderdag", "vrydag", "saterdag", "sondag", "vandag", "vanaand",
     )
     private val trailingWeak = Regex("""\s+(?:of|and|&|de|du)$""")
 

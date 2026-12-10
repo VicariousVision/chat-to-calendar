@@ -24,4 +24,32 @@ object MessageCleaner {
         .lines()
         .joinToString("\n") { it.trimEnd() }
         .trim()
+
+    // ------------------------------------------------------------ screenshots
+
+    /** A line that is only a clock time, e.g. the status bar or a bubble's send time. */
+    private val timeOnlyLine = Regex("""^\s*\d{1,2}[:.]\d{2}(?:\s?[ap]\.?m\.?)?\s*[✓✔√/]*\s*$""", RegexOption.IGNORE_CASE)
+
+    /** WhatsApp's day separators and chat chrome. */
+    private val chromeLine = Regex(
+        """^\s*(?:today|yesterday|vandag|gister|online|typing…?|typing\.\.\.|messages and calls are end-to-end encrypted.*|""" +
+            """type a message|tik 'n boodskap|\d{1,3}\s*%|lte|5g|4g)\s*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * A send time stuck to the end of a bubble's text ("Braai Saturday 3pm 21:04").
+     * Kept when a lead word shows it is part of the message ("meet at 14:00").
+     */
+    private val trailingSendTime = Regex(
+        """(?<!\b(?:at|@|om|from|to|till|until|tot|by|-|–))\s+\d{1,2}:\d{2}(?:\s?[ap]\.?m\.?)?\s*[✓✔√/]*\s*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Cleans text read from a chat screenshot: drops send times, day separators and app chrome. */
+    fun cleanScreenshot(ocr: String): String = clean(
+        ocr.lines()
+            .filterNot { timeOnlyLine.matches(it) || chromeLine.matches(it) }
+            .joinToString("\n") { it.replace(trailingSendTime, "") },
+    )
 }

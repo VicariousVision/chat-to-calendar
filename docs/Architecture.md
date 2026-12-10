@@ -15,8 +15,15 @@ flowchart LR
   MA --> PS[(PendingShareRepository)]
   PS --> RVM[ReviewViewModel]
   RVM --> MP[MessageParser]
+  MP --> SPL[MultiEventSplitter]
   MP --> ML[MlKitEntitySource]
   MP --> RB[RuleBasedDateTimeParser]
+  MP --> REC[RecurrenceDetector]
+  RVM --> OCR[ImageTextReader / ML Kit OCR]
+  RVM --> WR[WidgetRefresher]
+  UVM --> WR
+  WR --> W[UpcomingWidget - Glance]
+  W --> CR
   RVM --> CR[CalendarRepository]
   UVM[UpcomingViewModel] --> CR
   SVM[SettingsViewModel] --> SR[SettingsRepository]
@@ -42,18 +49,24 @@ com.vicariousvision.chattocalendar
 ├── di/AppModule.kt             Clock, IO dispatcher, DataStore, parser, repo bindings
 ├── domain/
 │   ├── model/                  CalendarInfo, CalendarEvent, ParsedMessage, EventDraft, AppSettings, ReminderOption
-│   ├── parser/                 MessageCleaner, RuleBasedDateTimeParser, TitleExtractor, LocationExtractor, LayeredMessageParser
-│   ├── repository/             CalendarRepository, SettingsRepository, PendingShareRepository (interfaces)
-│   └── ConflictDetector.kt     half-open overlap checks
+│   ├── model/Recurrence.kt     repeat rule <-> RRULE (FREQ/INTERVAL/BYDAY, others kept raw)
+│   ├── parser/                 MessageCleaner, Vocabulary (en/af/zu), RuleBasedDateTimeParser, RecurrenceDetector,
+│   │                           MultiEventSplitter, TitleExtractor, LocationExtractor, LayeredMessageParser
+│   ├── repository/             CalendarRepository, SettingsRepository, PendingShareRepository, ImageTextReader, WidgetRefresher
+│   ├── ConflictDetector.kt     half-open overlap checks
+│   ├── DuplicateDetector.kt    same start + similar title
+│   └── IcalDuration.kt         P3600S / PT1H parsing for repeating events
 ├── data/
 │   ├── calendar/               CalendarProviderRepository (CalendarContract)
+│   ├── ocr/                    MlKitImageTextReader (ML Kit Text Recognition, bundled)
 │   ├── parser/                 MlKitEntitySource (ML Kit Entity Extraction)
 │   ├── settings/               DataStoreSettingsRepository
 │   └── share/                  InMemoryPendingShareRepository
 └── ui/
-    ├── navigation/AppNavHost   routes: upcoming, review, settings
+    ├── navigation/AppNavHost   routes: upcoming, review?manual=, edit/{eventId}, settings
     ├── components/             CalendarPermissionGate, ReminderPicker, CalendarPicker, date/time dialogs
-    ├── upcoming/ review/ settings/   Screen + ViewModel each
+    ├── upcoming/ review/ settings/   Screen + ViewModel each (Review also does edit and manual)
+    ├── widget/UpcomingWidget   Glance home-screen widget + receiver + GlanceWidgetRefresher
     ├── format/Formats          locale date/time strings
     └── theme/Theme             Material 3, dynamic color
 ```
@@ -69,6 +82,17 @@ com.vicariousvision.chattocalendar
 6. Every change to date/time re-queries the calendar for overlaps.
 7. Save → `CalendarRepository.insert` writes `Events` + `Reminders` rows.
 8. Google Calendar's sync adapter uploads it (now, or when online).
+
+**Several events, not-an-event, duplicates**
+`parseAll` gives one `EventForm` per event.
+- If nothing has a date or time, the form's date stays null. Save is then off, and the "not an event" card shows.
+- For each form, the whole day is read so `ConflictDetector` and `DuplicateDetector` can both run on it.
+
+**Edit**
+`edit/{eventId}` opens the same Review screen in `EDIT` mode. `CalendarRepository.event()` reads the row and its first reminder. Save calls `update()`, which replaces the reminder rows.
+
+**Screenshot**
+The share goes to `SharedContent.Image(uri)`, then `ImageTextReader`, then `cleanScreenshot`, then the same `parse()` as text.
 
 **Upcoming list**
 `CalendarRepository.changes()` is a `ContentObserver` flow. Any calendar change reloads the next 30 days from `Instances` (recurring events expanded). `ConflictDetector.clashingIds` marks overlaps.

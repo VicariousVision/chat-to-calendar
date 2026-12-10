@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Deliberate exceptions. Each one says why. -->
+<lint>
+    <!-- aapt2 needs the -v26 qualifier on adaptive icons, even with minSdk 26. -->
+    <issue id="ObsoleteSdkInt">
+        <ignore path="src/main/res/mipmap-anydpi-v26" />
+    </issue>
+    <!-- Held on purpose: Hilt 2.61 cannot read Kotlin 2.5 metadata yet (ADR-016). -->
+    <issue id="NewerVersionAvailable">
+        <ignore regexp="org.jetbrains.kotlin" />
+    </issue>
+    <!-- Published APKs are for phones (ARM only, ~27 MB instead of ~60 MB). See docs/Releasing.md. -->
+    <issue id="ChromeOsAbiSupport">
+        <ignore path="build.gradle.kts" />
+    </issue>
+    <!-- targetSdk 37 waits for a test on an Android 17 device (ADR-016). -->
+    <issue id="OldTargetApi" severity="informational" />
+</lint>

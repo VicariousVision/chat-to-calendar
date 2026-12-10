@@ -7,9 +7,13 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
 
-/** Turns raw message text into an event guess. */
+/** Turns raw message text into event guesses. */
 interface MessageParser {
+    /** One event for the whole message. */
     suspend fun parse(text: String): ParsedMessage
+
+    /** Every event in the message. Most messages hold one; lists like "Mon 9am…, Wed 2pm…" hold several. */
+    suspend fun parseAll(text: String): List<ParsedMessage>
 }
 
 /** What an on-device entity model (ML Kit) found. Implemented in the data layer. */
@@ -36,11 +40,27 @@ class LayeredMessageParser(
     private val clock: Clock,
 ) : MessageParser {
 
-    override suspend fun parse(text: String): ParsedMessage {
+    private val splitter = MultiEventSplitter(rules)
+
+    override suspend fun parse(text: String): ParsedMessage = parseClean(MessageCleaner.clean(text))
+
+    override suspend fun parseAll(text: String): List<ParsedMessage> {
         val clean = MessageCleaner.clean(text)
+        val split = splitter.split(clean, ZonedDateTime.now(clock).toLocalDateTime())
+        if (split.events.size < 2) return listOf(parseClean(clean))
+        val headerTitle = split.header?.let { TitleExtractor.extract(it, emptyList()) }
+            ?.takeIf { it != TitleExtractor.FALLBACK }
+        return split.events.map { part ->
+            val p = parseClean(part)
+            if (p.title == TitleExtractor.FALLBACK && headerTitle != null) p.copy(title = headerTitle) else p
+        }
+    }
+
+    private suspend fun parseClean(clean: String): ParsedMessage {
         val now = ZonedDateTime.now(clock)
         val ruled = rules.parse(clean, now.toLocalDateTime())
         val ml = runCatching { entitySource?.extract(clean, now) }.getOrNull()
+        val repeat = RecurrenceDetector.detect(clean)
 
         val date: LocalDate?
         val start: LocalTime?
@@ -66,7 +86,7 @@ class LayeredMessageParser(
             }
         }
 
-        val spans = ruled.spans + (ml?.spans ?: emptyList())
+        val spans = ruled.spans + (ml?.spans ?: emptyList()) + listOfNotNull(repeat?.span)
         return ParsedMessage(
             title = TitleExtractor.extract(clean, spans),
             date = date,
@@ -74,6 +94,8 @@ class LayeredMessageParser(
             endTime = end,
             location = ml?.address ?: LocationExtractor.extract(clean),
             source = source,
+            recurrence = repeat?.recurrence?.let { r -> date?.let { RecurrenceDetector.withDay(r, it.dayOfWeek) } ?: r },
+            sourceText = clean,
         )
     }
 }

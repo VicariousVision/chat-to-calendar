@@ -1,0 +1,21 @@
+# Local, project-contained toolchain (JDK, Android SDK, Gradle). Recreate with scripts/setup-toolchain.sh
+.toolchain/
+
+# Gradle / Android
+.gradle/
+build/
+local.properties
+*.apk
+*.aab
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Obsidian workspace state (keep notes, drop per-machine UI state)
+docs/.obsidian/workspace*.json
+docs/.obsidian/cache

@@ -1,0 +1,4 @@
+<resources>
+    <!-- Compose draws the real theme; this only covers the window before the first frame. -->
+    <style name="Theme.ChatToCalendar" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

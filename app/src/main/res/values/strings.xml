@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Chat to Calendar</string>
+    <string name="share_label">Add to calendar</string>
+</resources>

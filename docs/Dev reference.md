@@ -57,7 +57,7 @@ Lint exceptions live in `app/lint.xml`, each with a reason.
 - **Repeating events** use `RRULE` + `DURATION` (`P3600S`, or `P1D` for all-day) and `DTEND = null`. Switching back to one-off sets `DTEND` again and clears both.
 - **Delete one occurrence:**
   - **Synced series** (`_SYNC_ID` set, e.g. Google): insert into `Events.CONTENT_EXCEPTION_URI/{id}` with `ORIGINAL_INSTANCE_TIME` + `STATUS_CANCELED`.
-  - **Unsynced series** (new, offline or phone-only): append the instance to the series' `EXDATE` (`20261221T070000Z`, comma-separated). The AOSP exception path re-expands only the exception row, so it hides every occurrence. The device tests found this.
+  - **Unsynced series** (new, offline or phone-only): append the instance to the series' `EXDATE` (`20261221T070000Z`, comma-separated). The AOSP exception path re-expands only the exception row, so it hides every occurrence. Also resend `DTSTART`, `RRULE`, `DURATION`, `EVENT_TIMEZONE` and `ALL_DAY` in the same update, or the provider skips rebuilding instances. The device tests found both.
   - **An exception row** (`ORIGINAL_ID` set): set its `STATUS` to cancelled.
   - For all-day events the instance time is UTC midnight.
 - **Delete all** for an exception row deletes `ORIGINAL_ID`, which is the series.

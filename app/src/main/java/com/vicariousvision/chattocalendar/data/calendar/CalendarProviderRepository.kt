@@ -242,18 +242,35 @@ class CalendarProviderRepository @Inject constructor(
                     // An EXDATE on the series is re-expanded correctly and syncs as a normal exclusion.
                     val exdate = listOfNotNull(row.exdate?.takeIf { it.isNotBlank() }, IcalDate.utc(instanceMs))
                         .joinToString(",")
-                    val v = ContentValues().apply { put(Events.EXDATE, exdate) }
+                    // The provider only rebuilds instances when the update carries DTSTART and RRULE
+                    // (CalendarInstancesHelper.updateInstancesLocked returns early without DTSTART),
+                    // so the unchanged timing fields are sent again with the new EXDATE.
+                    val v = ContentValues().apply {
+                        put(Events.EXDATE, exdate)
+                        put(Events.DTSTART, row.dtstart)
+                        put(Events.RRULE, row.rrule)
+                        put(Events.DURATION, row.duration)
+                        put(Events.EVENT_TIMEZONE, row.timezone)
+                        put(Events.ALL_DAY, if (row.allDay) 1 else 0)
+                    }
                     check(resolver.update(uri, v, null, null) > 0) { "Could not remove this occurrence." }
                 }
             }
         }
     }
 
-    private data class SeriesRow(val allDay: Boolean, val synced: Boolean, val isException: Boolean, val exdate: String?)
+    private data class SeriesRow(
+        val allDay: Boolean, val synced: Boolean, val isException: Boolean, val exdate: String?,
+        val dtstart: Long, val rrule: String?, val duration: String?, val timezone: String?,
+    )
 
     private fun seriesRow(eventId: Long): SeriesRow? = resolver.query(
         ContentUris.withAppendedId(Events.CONTENT_URI, eventId),
-        arrayOf(Events.ALL_DAY, Events._SYNC_ID, Events.ORIGINAL_ID, Events.EXDATE), null, null, null,
+        arrayOf(
+            Events.ALL_DAY, Events._SYNC_ID, Events.ORIGINAL_ID, Events.EXDATE,
+            Events.DTSTART, Events.RRULE, Events.DURATION, Events.EVENT_TIMEZONE,
+        ),
+        null, null, null,
     )?.use { c ->
         if (!c.moveToFirst()) null
         else SeriesRow(
@@ -261,6 +278,10 @@ class CalendarProviderRepository @Inject constructor(
             synced = !c.getString(1).isNullOrBlank(),
             isException = !c.isNull(2),
             exdate = c.getString(3),
+            dtstart = c.getLong(4),
+            rrule = c.getString(5),
+            duration = c.getString(6),
+            timezone = c.getString(7),
         )
     }
 

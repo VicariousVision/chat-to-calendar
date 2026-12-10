@@ -49,6 +49,8 @@ Newest first. Back to [[Home]].
 - Signed release APK: **27.1 MB**. That is ARM-only. With all CPU types it would be 60.6 MB, mostly the bundled text recognition model.
 
 ### Problems hit and fixed
+- **Release build crashed on start. The smoke test caught it before any user did.** Glance pulls in WorkManager 2.7.1 with Room 2.2.5, and in the minified build that fails with `Failed to create an instance of androidx.work.impl.WorkDatabase`. The fix pins WorkManager 2.12.0, which brings Room 2.7.0. Item 3 was added for exactly this kind of bug.
+- **Provider window is inclusive at both ends.** An event starting exactly at the window's end was returned. `eventsBetween` now trims to `[start, end)`.
 - **Deleting one occurrence hid the whole series** on a calendar that hasn't synced, found by the device tests. In AOSP, `CalendarInstancesHelper` re-expands an unsynced series from the exception row's id, not the series id (its own comment says "passing rowId is wrong if this is an exception"). Unsynced series now use `EXDATE`, and the update must also resend `DTSTART`/`RRULE`/`DURATION`, otherwise `updateInstancesLocked` returns early ("Missing DTSTART") and nothing changes. Synced series keep the documented exception insert. Tests added for daily, all-day and two removals.
 - **Bug from v0.1.0, found by the new device tests.** Events saved by the app didn't appear in Upcoming, the clash check or the duplicate check until a sync set their `STATUS`. The query used `STATUS != CANCELED`, and in SQL that is never true when `STATUS` is NULL. The filter now allows NULL, and a regression test was added (`newEventsShowUpBeforeAnySync`).
 - "every Mon and Wed" only found Monday, because short day names weren't allowed after "and".

@@ -11,6 +11,7 @@ import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
 import android.provider.CalendarContract.Reminders
+import com.vicariousvision.chattocalendar.domain.IcalDate
 import com.vicariousvision.chattocalendar.domain.IcalDuration
 import com.vicariousvision.chattocalendar.domain.model.CalendarEvent
 import com.vicariousvision.chattocalendar.domain.model.CalendarInfo

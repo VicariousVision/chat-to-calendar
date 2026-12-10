@@ -5,6 +5,28 @@ tags: [chat-to-calendar, log]
 
 Newest first. Back to [[Home]].
 
+## 2026-12-10: signed releases
+
+**Goal:** Publish installable APKs on GitHub the proper way: signed with one key and built by CI.
+
+### Done
+1. Made a release keystore at `~/.android-signing/chat-to-calendar-release.jks` (RSA 4096). The password went into the macOS Keychain and was never printed.
+2. Changed `app/build.gradle.kts`:
+   - The signing config reads environment variables only.
+   - `versionName` and `versionCode` come from environment variables.
+   - Added `isShrinkResources`.
+3. Added `scripts/release-local.sh`, which signs on this Mac using the Keychain password.
+4. Added GitHub Secrets: `SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`.
+5. Added `.github/workflows/release.yml`. Pushing a tag runs the tests, builds a signed APK, verifies it, and publishes the release with its SHA-256 file and install notes.
+6. Wrote [[Releasing]] and ADR-010.
+
+### Results
+- Local signed release APK: 18.6 MB (the debug build is 36 MB). `apksigner verify` passes, and the cert SHA-256 starts with `37:09:58:E4`.
+- First release: `v0.1.0`. See [[Releasing]] for the link.
+
+### Not verified yet
+- The minified (R8) build hasn't run on a device yet. If it crashes on start, check for missing ProGuard keep rules.
+
 ## 2026-12-10: v0.1.0, first working build
 
 **Goal:** Build the approved plan: share or paste a message, review it, save it to Google Calendar, show upcoming events and clashes, set reminders, work offline, use any phone.

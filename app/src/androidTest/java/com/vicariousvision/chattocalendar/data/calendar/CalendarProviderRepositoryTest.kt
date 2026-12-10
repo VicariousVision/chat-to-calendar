@@ -117,6 +117,22 @@ class CalendarProviderRepositoryTest {
         assertThat(left.map { it.start }).containsExactly(three[0].start, three[2].start)
     }
 
+    @Test fun allDayRepeatCanLoseOneOccurrence() = runTest {
+        val id = repo.insert(draft(recurrence = Recurrence(Frequency.DAILY), allDay = true))
+        val three = ownEvents(3)
+        assertThat(three).hasSize(3)
+        repo.deleteOccurrence(id, three[1].start)
+        assertThat(ownEvents(3).map { it.start }).containsExactly(three[0].start, three[2].start)
+    }
+
+    @Test fun twoOccurrencesCanBeRemoved() = runTest {
+        val id = repo.insert(draft(recurrence = Recurrence(Frequency.DAILY)))
+        val four = ownEvents(4)
+        repo.deleteOccurrence(id, four[1].start)
+        repo.deleteOccurrence(id, four[2].start)
+        assertThat(ownEvents(4).map { it.start }).containsExactly(four[0].start, four[3].start)
+    }
+
     @Test fun updateChangesEverySeriesOccurrence() = runTest {
         val id = repo.insert(draft(recurrence = Recurrence(Frequency.DAILY)))
         repo.update(id, draft(title = "Daily sync", recurrence = Recurrence(Frequency.DAILY), reminder = null))

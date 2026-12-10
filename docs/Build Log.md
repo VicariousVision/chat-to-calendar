@@ -49,6 +49,7 @@ Newest first. Back to [[Home]].
 - Signed release APK: **27.1 MB**. That is ARM-only. With all CPU types it would be 60.6 MB, mostly the bundled text recognition model.
 
 ### Problems hit and fixed
+- **Deleting one occurrence hid the whole series** on a calendar that hasn't synced, found by the device tests. In AOSP, `CalendarInstancesHelper` re-expands an unsynced series from the exception row's id, not the series id (its own comment says "passing rowId is wrong if this is an exception"). Unsynced series now use `EXDATE`. Synced series keep the documented exception insert. Tests added for daily, all-day and two removals.
 - **Bug from v0.1.0, found by the new device tests.** Events saved by the app didn't appear in Upcoming, the clash check or the duplicate check until a sync set their `STATUS`. The query used `STATUS != CANCELED`, and in SQL that is never true when `STATUS` is NULL. The filter now allows NULL, and a regression test was added (`newEventsShowUpBeforeAnySync`).
 - "every Mon and Wed" only found Monday, because short day names weren't allowed after "and".
 - "Mon 9am standup" wasn't read, because short day names needed a lead-in word. They are now also allowed at the start of a line when a number follows.

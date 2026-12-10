@@ -49,6 +49,10 @@ class DuplicatesAndDurationTest {
         assertThat(IcalDuration.parseSeconds(null)).isNull()
     }
 
+    @Test fun `exdate format is utc basic`() {
+        assertThat(IcalDate.utc(Instant.parse("2026-12-21T07:00:00Z").toEpochMilli())).isEqualTo("20261221T070000Z")
+    }
+
     @Test fun `screenshot cleaner drops chat chrome and send times`() {
         val ocr = """
             21:45

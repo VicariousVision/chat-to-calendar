@@ -216,20 +216,51 @@ class CalendarProviderRepository @Inject constructor(
 
     override suspend fun deleteOccurrence(eventId: Long, occurrenceStart: Instant) {
         withContext(io) {
-            if (originalId(eventId) != null) {
-                // Already a one-off exception row: cancel it, so the original time does not come back.
-                val v = ContentValues().apply { put(Events.STATUS, Events.STATUS_CANCELED) }
-                resolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, eventId), v, null, null)
-            } else {
-                // Documented way to cancel one occurrence: insert a cancelled exception.
-                val v = ContentValues().apply {
-                    put(Events.ORIGINAL_INSTANCE_TIME, occurrenceStartMillis(eventId, occurrenceStart))
-                    put(Events.STATUS, Events.STATUS_CANCELED)
+            val row = seriesRow(eventId) ?: error("This event no longer exists.")
+            val uri = ContentUris.withAppendedId(Events.CONTENT_URI, eventId)
+            val instanceMs = occurrenceStartMillis(row.allDay, occurrenceStart)
+            when {
+                row.isException -> {
+                    // Already a one-off exception row: cancel it, so the original time does not come back.
+                    val v = ContentValues().apply { put(Events.STATUS, Events.STATUS_CANCELED) }
+                    resolver.update(uri, v, null, null)
                 }
-                resolver.insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, eventId), v)
-                    ?: error("Could not remove this occurrence.")
+                row.synced -> {
+                    // Documented way for synced series: insert a cancelled exception.
+                    val v = ContentValues().apply {
+                        put(Events.ORIGINAL_INSTANCE_TIME, instanceMs)
+                        put(Events.STATUS, Events.STATUS_CANCELED)
+                    }
+                    resolver.insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, eventId), v)
+                        ?: error("Could not remove this occurrence.")
+                }
+                else -> {
+                    // Not synced yet (new, offline, or a phone-only calendar). Android's exception
+                    // path re-expands only the exception row here, which hides EVERY occurrence
+                    // (AOSP CalendarInstancesHelper: "passing rowId is wrong if this is an exception").
+                    // An EXDATE on the series is re-expanded correctly and syncs as a normal exclusion.
+                    val exdate = listOfNotNull(row.exdate?.takeIf { it.isNotBlank() }, IcalDate.utc(instanceMs))
+                        .joinToString(",")
+                    val v = ContentValues().apply { put(Events.EXDATE, exdate) }
+                    check(resolver.update(uri, v, null, null) > 0) { "Could not remove this occurrence." }
+                }
             }
         }
+    }
+
+    private data class SeriesRow(val allDay: Boolean, val synced: Boolean, val isException: Boolean, val exdate: String?)
+
+    private fun seriesRow(eventId: Long): SeriesRow? = resolver.query(
+        ContentUris.withAppendedId(Events.CONTENT_URI, eventId),
+        arrayOf(Events.ALL_DAY, Events._SYNC_ID, Events.ORIGINAL_ID, Events.EXDATE), null, null, null,
+    )?.use { c ->
+        if (!c.moveToFirst()) null
+        else SeriesRow(
+            allDay = c.getInt(0) == 1,
+            synced = !c.getString(1).isNullOrBlank(),
+            isException = !c.isNull(2),
+            exdate = c.getString(3),
+        )
     }
 
     // ------------------------------------------------------------------ helpers
@@ -292,13 +323,9 @@ class CalendarProviderRepository @Inject constructor(
     )?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
 
     /** All-day instances are shown at local midnight; the provider keys them by UTC midnight. */
-    private fun occurrenceStartMillis(eventId: Long, shown: Instant): Long {
-        val allDay = resolver.query(
-            ContentUris.withAppendedId(Events.CONTENT_URI, eventId), arrayOf(Events.ALL_DAY), null, null, null,
-        )?.use { c -> c.moveToFirst() && c.getInt(0) == 1 } ?: false
-        return if (allDay) shown.atZone(zone).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    private fun occurrenceStartMillis(allDay: Boolean, shown: Instant): Long =
+        if (allDay) shown.atZone(zone).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
         else shown.toEpochMilli()
-    }
 
     /** All-day events are stored as UTC midnights; shift them to local midnight for display/conflicts. */
     private fun providerTime(millis: Long, allDay: Boolean): Instant {

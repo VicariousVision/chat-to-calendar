@@ -55,7 +55,11 @@ Lint exceptions live in `app/lint.xml`, each with a reason.
 - Reminder = row in `Reminders` (`EVENT_ID`, `MINUTES`, `METHOD_ALERT`).
 - Only calendars with `CALENDAR_ACCESS_LEVEL >= CAL_ACCESS_CONTRIBUTOR` are writable.
 - **Repeating events** use `RRULE` + `DURATION` (`P3600S`, or `P1D` for all-day) and `DTEND = null`. Switching back to one-off sets `DTEND` again and clears both.
-- **Delete one occurrence:** insert into `Events.CONTENT_EXCEPTION_URI/{id}` with `ORIGINAL_INSTANCE_TIME` + `STATUS_CANCELED`. For all-day events the instance time is UTC midnight. If the row is already an exception (`ORIGINAL_ID` set), set its status to cancelled instead.
+- **Delete one occurrence:**
+  - **Synced series** (`_SYNC_ID` set, e.g. Google): insert into `Events.CONTENT_EXCEPTION_URI/{id}` with `ORIGINAL_INSTANCE_TIME` + `STATUS_CANCELED`.
+  - **Unsynced series** (new, offline or phone-only): append the instance to the series' `EXDATE` (`20261221T070000Z`, comma-separated). The AOSP exception path re-expands only the exception row, so it hides every occurrence. The device tests found this.
+  - **An exception row** (`ORIGINAL_ID` set): set its `STATUS` to cancelled.
+  - For all-day events the instance time is UTC midnight.
 - **Delete all** for an exception row deletes `ORIGINAL_ID`, which is the series.
 - Instances: `RRULE` or `ORIGINAL_ID` not null means it's part of a series (`CalendarEvent.isRecurring`).
 - Device tests make a throw-away local calendar through the sync-adapter URI (`CALLER_IS_SYNCADAPTER`, `ACCOUNT_TYPE_LOCAL`).

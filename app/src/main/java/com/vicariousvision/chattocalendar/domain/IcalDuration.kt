@@ -21,3 +21,11 @@ object IcalDuration {
 
     fun ofDays(days: Long): String = "P${days}D"
 }
+
+/** RFC 5545 UTC date-times, as used in the Calendar Provider's EXDATE column. */
+object IcalDate {
+    private val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
+        .withZone(java.time.ZoneOffset.UTC)
+
+    fun utc(epochMillis: Long): String = fmt.format(java.time.Instant.ofEpochMilli(epochMillis))
+}

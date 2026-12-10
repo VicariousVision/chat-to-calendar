@@ -58,7 +58,9 @@ Short records of each big choice. Newest last. Back to [[Home]].
 ## ADR-013 Repeats via RRULE subset
 - **Decision:** the app understands FREQ, INTERVAL and BYDAY. Any other rule from another app is kept as-is (`Recurrence.raw`), so editing never damages it.
 - **Repeating events** are written with `DURATION`, not `DTEND` (a provider rule).
-- **Deleting one occurrence** inserts a cancelled exception row (`CONTENT_EXCEPTION_URI`).
+- **Deleting one occurrence:**
+  - On a synced series it inserts a cancelled exception row (`CONTENT_EXCEPTION_URI`).
+  - On an unsynced series it adds an `EXDATE`. Android's exception path hides the whole series until a sync, which the device tests showed (AOSP `CalendarInstancesHelper`).
 - **Editing a series** changes every occurrence. "This and following" isn't offered.
 
 ## ADR-014 Screenshots with the bundled ML Kit text model
